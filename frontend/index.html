@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NOC Console</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+    <h1>Network operations console</h1>
+    <p id="error" class="error" hidden></p>
+
+    <section id="summary" class="cards"></section>
+
+    <h2>Incidents</h2>
+    <div class="scroll">
+        <table id="incidents">
+            <thead>
+                <tr>
+                    <th>Site</th>
+                    <th>Cells</th>
+                    <th>Start (UTC)</th>
+                    <th>End (UTC)</th>
+                    <th>Intervals</th>
+                    <th>Type</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <h2>All cells over time</h2>
+    <p class="legend">
+        <span class="sw up"></span>up <span class="sw down"></span>down
+        <span class="sw sleep"></span>sleeping suspect <span class="sw gap"></span>no row
+        &nbsp;|&nbsp; <span id="hover">hover the map for details</span>
+    </p>
+    <div class="scroll"><canvas id="heatmap"></canvas></div>
+
+    <h2>Sleeping-cell suspects</h2>
+    <p class="note">Fully available, zero traffic and zero connections for 30+ minutes, at a time the same cell was busy
+        yesterday.</p>
+    <div class="scroll">
+        <table id="sleeping">
+            <thead>
+                <tr>
+                    <th>Cell</th>
+                    <th>From (UTC)</th>
+                    <th>To (UTC)</th>
+                    <th>Intervals</th>
+                    <th>Yesterday avg per interval</th>
+                    <th>Today</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+
+</html>
