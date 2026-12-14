@@ -4,60 +4,81 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>NOC Console</title>
+    <title>NOC console</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 
 <body>
-    <h1>Network operations console</h1>
-    <p id="error" class="error" hidden></p>
+    <header class="top">
+        <div class="brand">Night shift handover <span class="ref" id="ref" title="Present on every API response"></span>
+        </div>
+        <nav>
+            <a href="#overview">Overview</a><a href="#how">How it works</a><a href="#incidents">Incidents</a>
+            <a href="#map">Cell map</a><a href="#sleeping">Sleeping cells</a>
+        </nav>
+    </header>
 
-    <section id="summary" class="cards"></section>
+    <main>
+        <p id="error" class="error" hidden></p>
 
-    <h2>Incidents</h2>
-    <div class="scroll">
-        <table id="incidents">
-            <thead>
-                <tr>
-                    <th>Site</th>
-                    <th>Cells</th>
-                    <th>Start (UTC)</th>
-                    <th>End (UTC)</th>
-                    <th>Intervals</th>
-                    <th>Type</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
-    </div>
+        <section id="overview">
+            <h2>Overview</h2>
+            <p class="lead" id="runinfo"></p>
+            <div id="cards" class="cards"></div>
+        </section>
 
-    <h2>All cells over time</h2>
-    <p class="legend">
-        <span class="sw up"></span>up <span class="sw down"></span>down
-        <span class="sw sleep"></span>sleeping suspect <span class="sw gap"></span>no row
-        &nbsp;|&nbsp; <span id="hover">hover the map for details</span>
-    </p>
-    <div class="scroll"><canvas id="heatmap"></canvas></div>
+        <section id="how">
+            <h2>How it works</h2>
+            <p class="lead">From raw rows to this page. Each step names the file that does it, and the numbers come from
+                the last run.</p>
+            <ol id="flow" class="flow"></ol>
+            <h3>Decisions worth knowing</h3>
+            <div id="decisions" class="decisions"></div>
+        </section>
 
-    <h2>Sleeping-cell suspects</h2>
-    <p class="note">Fully available, zero traffic and zero connections for 30+ minutes, at a time the same cell was busy
-        yesterday.</p>
-    <div class="scroll">
-        <table id="sleeping">
-            <thead>
-                <tr>
-                    <th>Cell</th>
-                    <th>From (UTC)</th>
-                    <th>To (UTC)</th>
-                    <th>Intervals</th>
-                    <th>Yesterday avg per interval</th>
-                    <th>Today</th>
-                </tr>
-            </thead>
-            <tbody></tbody>
-        </table>
-    </div>
+        <section id="incidents">
+            <h2>Incidents</h2>
+            <p class="lead">3 or more down intervals in a row on a cell. Overlapping incidents on one site are merged.
+                Click a row to find it on the map.</p>
+            <div class="chips" id="chips"></div>
+            <div class="scroll">
+                <table id="incident-table">
+                    <thead>
+                        <tr>
+                            <th>Site</th>
+                            <th>Cells</th>
+                            <th>Start (UTC)</th>
+                            <th>End (UTC)</th>
+                            <th>Duration</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </section>
 
+        <section id="map">
+            <h2>All cells over time</h2>
+            <div class="legend">
+                <span><i class="sw up"></i>up</span><span><i class="sw down"></i>down</span>
+                <span><i class="sw sleep"></i>sleeping suspect</span><span><i class="sw gap"></i>no row</span>
+                <span class="hover" id="hover">Hover the map for cell and time</span>
+            </div>
+            <div class="axis" id="axis"></div>
+            <div class="mapwrap" id="mapwrap"><canvas id="heatmap"></canvas>
+                <div class="selbox" id="selbox" hidden></div>
+            </div>
+            <p class="note">One row per cell (480), one column per 5 minutes (576). Times are UTC.</p>
+        </section>
+
+        <section id="sleeping">
+            <h2>Sleeping-cell suspects</h2>
+            <p class="lead">Fully available with no traffic and no connected users for 30 minutes or more, at a time the
+                same cell carried real traffic the day before. Cells that are always quiet are not flagged.</p>
+            <div id="suspects" class="suspects"></div>
+        </section>
+    </main>
     <script src="/static/app.js"></script>
 </body>
 

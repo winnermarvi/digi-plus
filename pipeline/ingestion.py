@@ -87,7 +87,7 @@ def run_pipeline(kpi_path, vendor_of, workers=1, batch_size=2000):
         for key in ("traffic_bytes", "prb_sum", "prb_count"):
             merged[key] += r[key]
     rows = merged["stats"]["rows_read"]
-    merged["perf"] = {"workers": workers, "seconds": round(elapsed, 3),
+    merged["perf"] = {"mode": "full feed", "workers": workers, "seconds": round(elapsed, 3),
                       "rows_per_second": round(rows / elapsed) if elapsed else 0}
     return merged
 
@@ -108,7 +108,7 @@ def apply_late(late_path, snapshot_path, vendor_of):
     result = shard.result()
     elapsed = time.perf_counter() - started
     rows = shard.stats["rows_read"]
-    result["perf"] = {"workers": 1, "seconds": round(elapsed, 3),
+    result["perf"] = {"mode": "late merge", "workers": 1, "seconds": round(elapsed, 3),
                       "rows_per_second": round(rows / elapsed) if elapsed else 0}
     print("late rows:", {str(k): v for k, v in outcomes.items()}, "(new = filled a gap)")
     return result
