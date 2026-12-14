@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import multiprocessing as mp
+import pickle
 import sys
 import time
 import zlib
@@ -45,7 +46,6 @@ def worker_main(in_queue, out_queue, vendor_of):
         if batch is None:
             break
         shard.add_batch(batch)
-    shard.flush()
     out_queue.put(shard.result())
 
 
@@ -79,9 +79,10 @@ def run_pipeline(kpi_path, vendor_of, workers=1, batch_size=2000):
     for p in procs:
         p.join()
     elapsed = time.perf_counter() - started
-    merged = {"slots": {}, "stats": Counter(), "traffic_bytes": 0, "prb_sum": 0.0, "prb_count": 0}
+    merged = {"slots": {}, "clean": {}, "stats": Counter(), "traffic_bytes": 0, "prb_sum": 0.0, "prb_count": 0}
     for r in results:
         merged["slots"].update(r["slots"])   # cells never overlap between workers
+        merged["clean"].update(r["clean"])
         merged["stats"].update(r["stats"])
         for key in ("traffic_bytes", "prb_sum", "prb_count"):
             merged[key] += r[key]
@@ -91,6 +92,28 @@ def run_pipeline(kpi_path, vendor_of, workers=1, batch_size=2000):
     return merged
 
 
+def apply_late(late_path, snapshot_path, vendor_of):
+    """Merge a late file into the saved clean readings. Only the late file is read."""
+    try:
+        with open(snapshot_path, "rb") as f:
+            clean = pickle.load(f)
+    except FileNotFoundError:
+        raise ValueError(f"{snapshot_path} not found: run the full pipeline once first (without --late)")
+    started = time.perf_counter()
+    shard = ShardProcessor(vendor_of, clean)
+    with open(late_path, encoding="utf-8", newline="") as f:
+        if f.readline().strip() != EXPECTED_HEADER:
+            raise ValueError(f"{late_path}: unexpected or missing header row")
+        outcomes = shard.add_batch(f)
+    result = shard.result()
+    elapsed = time.perf_counter() - started
+    rows = shard.stats["rows_read"]
+    result["perf"] = {"workers": 1, "seconds": round(elapsed, 3),
+                      "rows_per_second": round(rows / elapsed) if elapsed else 0}
+    print("late rows:", {str(k): v for k, v in outcomes.items()}, "(new = filled a gap)")
+    return result
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Stream KPI rows, compute answers, write results.json")
     ap.add_argument("--kpi", default="data/kpi_5min.csv")
@@ -98,13 +121,20 @@ def main(argv=None):
     ap.add_argument("--maintenance", default="data/maintenance.csv")
     ap.add_argument("--out", default="data/results.json")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--snapshot", default="data/snapshot.pkl", help="clean readings, saved so late rows need no re-read")
+    ap.add_argument("--late", help="late rows file to merge into the snapshot (skips re-reading the main feed)")
     args = ap.parse_args(argv)
     if args.workers < 1:
         sys.exit("error: --workers must be >= 1")
     try:
         cells = load_cells(args.cells)
         windows = load_maintenance(args.maintenance)
-        result = run_pipeline(args.kpi, cells["vendor_of"], args.workers)
+        if args.late:
+            result = apply_late(args.late, args.snapshot, cells["vendor_of"])
+        else:
+            result = run_pipeline(args.kpi, cells["vendor_of"], args.workers)
+        with open(args.snapshot, "wb") as f:
+            pickle.dump(result["clean"], f)
     except (OSError, ValueError) as err:
         sys.exit(f"error: {err}")
     report = build_report(result, cells, windows)

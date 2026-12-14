@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 SLOT_SECONDS = 300
 DAY_SLOTS = 288
-MIN_DOWN_RUN = 2                   # R5: 2+ down intervals in a row
+MIN_DOWN_RUN = 3                   # R5 (changed from 2 by the change request): 3+ down intervals in a row
 SLEEP_MIN_RUN = 6                  # 30 minutes of silence in a row
 SLEEP_BASELINE_BYTES = 20_000_000  # "normally busy" = >= 20 MB per interval at this time yesterday
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -34,7 +34,7 @@ def load_maintenance(path):
 
 def find_incidents(slots, site_of, windows):
     """Down = avail_sec 0 on a real row (a missing row breaks the run, R4).
-    Per-cell runs >= 2 -> merge overlapping runs on the same site (R5) -> planned check (R6)."""
+    Per-cell runs >= MIN_DOWN_RUN -> merge overlapping runs on the same site (R5) -> planned check (R6)."""
     runs = defaultdict(list)   # site -> [[start, end_exclusive, {cells}]]
     for cell, readings in slots.items():
         down = sorted(s for s, (_v, avail, _r) in readings.items() if avail == 0)

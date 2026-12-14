@@ -225,3 +225,5 @@ __marimo__/
 #data
 data/*.csv
 data/results.json
+data/results.json
+data/snapshot.pkl

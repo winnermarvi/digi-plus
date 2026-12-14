@@ -20,7 +20,7 @@ def run(rows):
     shard = ShardProcessor(VENDORS)
     for r in rows:
         shard.add_line(r)
-    shard.flush()
+    shard.res = shard.result()
     return shard
 
 
@@ -39,26 +39,28 @@ def test_equal_counter_is_zero_traffic_not_restart():
 
 def test_traffic_total_with_restart_and_gap():
     s = run([row(1, ts(0), dl=100), row(2, ts(5), dl=150), row(3, ts(20), dl=30)])  # gap, then restart
-    assert s.traffic_bytes == 0 + 50 + 30
+    assert s.res["traffic_bytes"] == 0 + 50 + 30
 
 
-# ---- R1 duplicates, R2 late rows ----
+# ---- R1 duplicates, very late rows ----
 def test_highest_ingest_seq_wins_regardless_of_arrival_order():
     s = run([row(9, ts(0), dl=999), row(5, ts(0), dl=111)])
-    assert s.stats["clean_readings"] == 1 and s.slots["S1-1"][ts_slot(0)][0] == 0
-    assert s.last_counter["S1-1"] == 999
+    assert s.res["stats"]["clean_readings"] == 1 and s.clean["S1-1"][ts_slot(0)][1] == 999
 
-def test_late_duplicate_inside_two_hours_still_replaces():
-    rows = [row(1, ts(0), dl=100)] + [row(2 + i, ts(5 * (i + 1)), dl=100) for i in range(20)] + [row(99, ts(0), dl=777)]
-    assert run(rows).last_counter["S1-1"] == 100  # later reading kept; slot 0 was replaced by seq 99
-    assert run(rows).stats["duplicates_seen"] == 1
+def test_very_late_row_fills_gap_and_traffic_is_recomputed():
+    s = ShardProcessor(VENDORS)
+    for r in [row(1, ts(0), dl=100), row(2, ts(10), dl=160)]:
+        s.add_line(r)
+    assert s.result()["traffic_bytes"] == 60                 # 0 + (160-100), gap at 5 min
+    assert s.add_line(row(50, ts(5), dl=130)) == "new"       # late row fills the gap
+    assert s.result()["traffic_bytes"] == 30 + 30            # 130-100, then 160-130
 
-def test_row_after_window_is_rejected_not_crashing():
-    shard = ShardProcessor(VENDORS)
-    shard.add_batch([",".join(row(1, ts(0))) + "\n"])
-    shard.add_batch([",".join(row(2 + i, ts(5 * (i + 1)))) + "\n" for i in range(30)])
-    shard.add_batch([",".join(row(99, ts(0), dl=5)) + "\n"])
-    assert shard.stats["rejected: later than 2h window"] == 1
+def test_late_row_replaces_only_if_ingest_seq_is_higher():
+    s = ShardProcessor(VENDORS)
+    s.add_line(row(10, ts(0), dl=100))
+    assert s.add_line(row(5, ts(0), dl=777)) == "kept"
+    assert s.add_line(row(20, ts(0), dl=888)) == "replaced"
+    assert s.clean["S1-1"][ts_slot(0)][1] == 888
 
 def ts_slot(minutes):
     from pipeline.validation import parse_ts_to_slot
@@ -68,7 +70,7 @@ def ts_slot(minutes):
 # ---- R7 PRB ----
 def test_prb_empty_is_left_out_of_mean():
     s = run([row(1, ts(0), prb="20"), row(2, ts(5), prb=""), row(3, ts(10), prb="40")])
-    assert s.prb_count == 2 and s.prb_sum / s.prb_count == 30
+    assert s.res["prb_count"] == 2 and s.res["prb_sum"] / s.res["prb_count"] == 30
 
 def test_charlie_prb_fraction_is_scaled_to_percent():
     assert normalise_prb("CHARLIE", "0.495") == 49.5
@@ -93,7 +95,7 @@ def test_bad_rows_raise_clear_errors(fields, msg):
 
 def test_empty_input_gives_empty_result():
     s = run([])
-    assert s.result()["slots"] == {} and s.stats["clean_readings"] == 0
+    assert s.res["slots"] == {} and s.res["stats"]["clean_readings"] == 0
 
 
 # ---- incidents ----
@@ -102,27 +104,28 @@ def readings(down_slots, cells=("S1-1",), total=40):
 
 SITE = {"S1-1": "S1", "S1-2": "S1", "S2-1": "S2"}
 
-def test_single_down_interval_is_not_an_incident():
+def test_fewer_than_three_down_intervals_is_not_an_incident():
     assert find_incidents(readings({5}), SITE, []) == []
+    assert find_incidents(readings({5, 6}), SITE, []) == []      # was an incident under the old 2-rule
 
-def test_two_in_a_row_is_an_incident_and_missing_row_is_not_down():
-    assert len(find_incidents(readings({5, 6}), SITE, [])) == 1
-    gap = readings({5, 7}); del gap["S1-1"][6]            # 5, (missing 6), 7 -> not consecutive
+def test_three_in_a_row_is_an_incident_and_missing_row_is_not_down():
+    assert len(find_incidents(readings({5, 6, 7}), SITE, [])) == 1
+    gap = readings({5, 6, 8}); del gap["S1-1"][7]         # 5, 6, (missing 7), 8 -> run broken
     assert find_incidents(gap, SITE, []) == []
 
 def test_overlapping_cells_on_one_site_merge():
-    inc = find_incidents(readings({5, 6, 7}, ("S1-1",)) | readings({7, 8}, ("S1-2",)), SITE, [])
-    assert len(inc) == 1 and inc[0]["cells"] == ["S1-1", "S1-2"] and inc[0]["intervals"] == 4
+    inc = find_incidents(readings({5, 6, 7}, ("S1-1",)) | readings({7, 8, 9}, ("S1-2",)), SITE, [])
+    assert len(inc) == 1 and inc[0]["cells"] == ["S1-1", "S1-2"] and inc[0]["intervals"] == 5
 
 def test_same_time_on_different_sites_stay_separate():
-    both = readings({5, 6}, ("S1-1",)) | readings({5, 6}, ("S2-1",))
+    both = readings({5, 6, 7}, ("S1-1",)) | readings({5, 6, 7}, ("S2-1",))
     assert len(find_incidents(both, SITE, [])) == 2
 
 def test_planned_only_when_fully_inside_window():
     inside, partly = [("CHG-1", "S1", 4, 10)], [("CHG-1", "S1", 6, 10)]
-    assert find_incidents(readings({5, 6}), SITE, inside)[0]["planned"] is True
-    assert find_incidents(readings({5, 6}), SITE, partly)[0]["planned"] is False
-    assert find_incidents(readings({5, 6}), SITE, [("CHG-2", "S2", 0, 99)])[0]["planned"] is False
+    assert find_incidents(readings({5, 6, 7}), SITE, inside)[0]["planned"] is True
+    assert find_incidents(readings({5, 6, 7}), SITE, partly)[0]["planned"] is False
+    assert find_incidents(readings({5, 6, 7}), SITE, [("CHG-2", "S2", 0, 99)])[0]["planned"] is False
 
 def test_maintenance_converted_from_ist_to_utc(tmp_path):
     f = tmp_path / "m.csv"
